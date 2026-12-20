@@ -1,0 +1,433 @@
+{
+  "name": "AI Lead Capture & Qualification",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AI Lead Capture & Qualification\n**Built by Aisha Imam**\n\nWebsite enquiries arrive by webhook (works with any form: Webflow, WordPress, Tally, Typeform). Spam is filtered out, Gemini scores each lead against the business's ideal customer, the lead is saved or updated in Airtable, hot leads ping sales on Slack with a reply draft, and every real lead gets a personal reply within a minute.\n\n**Edit the ideal customer in Config.**",
+        "height": 260,
+        "width": 2000,
+        "color": "5"
+      },
+      "id": "9b062519-1862-46ed-9182-39b48240e40a",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "a7280b11-525f-41ef-956a-aaddf27ced16",
+      "name": "Website Form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "64c2ae92-0423-4c8a-bb9a-4c3985718b36"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  geminiModel: 'gemini-2.5-flash',\n  business: 'BrightPath Digital, a web design and marketing agency for small businesses in Nigeria and the UK',\n  idealCustomer: 'Established small businesses (5+ staff) needing a new website, SEO or ads, budget of at least NGN 500,000 or GBP 800, ready to start within 2 months',\n  bookingLink: 'https://REPLACE-your-calendar-link',\n  hotScore: 75,\n} }];"
+      },
+      "id": "372f77f6-4e7f-4345-ba82-13972f11d5ea",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalise fields and catch obvious spam before spending AI calls.\nconst b = $('Website Form').first().json.body || {};\nconst t = v => String(v ?? '').trim().slice(0, 2000);\nconst lead = { name: t(b.name), email: t(b.email).toLowerCase(), phone: t(b.phone), company: t(b.company),\n  budget: t(b.budget), timeline: t(b.timeline), message: t(b.message), source: t(b.source) || 'Website' };\nconst throwaway = ['mailinator.com', 'tempmail.com', '10minutemail.com', 'guerrillamail.com', 'yopmail.com'];\nconst domain = lead.email.split('@')[1] || '';\nconst reasons = [];\nif (t(b.website_url)) reasons.push('honeypot filled');                    // hidden field humans never see\nif (!/^\\S+@\\S+\\.\\S+$/.test(lead.email)) reasons.push('invalid email');\nif (throwaway.includes(domain)) reasons.push('disposable email');\nif ((lead.message.match(/https?:\\/\\//g) || []).length > 2) reasons.push('too many links');\nif (!lead.name && !lead.message) reasons.push('empty form');\nreturn [{ json: { ...lead, spam: reasons.length > 0, spamReasons: reasons } }];"
+      },
+      "id": "ce5b19b5-25ad-4755-9cbc-19397ff08df7",
+      "name": "Clean & Spam Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, message: 'Thanks! We will be in touch shortly.' }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "d19158b7-83ce-4759-a090-2c04adb174a9",
+      "name": "Reply to Website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "33cda07c-5874-44b3-ab7b-bb49e34ae0a2",
+              "leftValue": "={{ !$('Clean & Spam Check').item.json.spam }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "786b48e4-5bea-4f1c-ac85-a2bf26418dc6",
+      "name": "Real Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Config').first().json.geminiModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text:\n`You qualify sales leads for ${$('Config').first().json.business}.\nIdeal customer: ${$('Config').first().json.idealCustomer}\nScore this lead 0-100 for fit and buying intent, using only what is written. Return ONLY JSON:\n{\"score\": number, \"tier\": \"Hot\"|\"Warm\"|\"Cold\", \"reason\": \"1 sentence\", \"service\": \"what they want\",\n \"nextStep\": \"1 short action for the sales team\", \"reply\": \"a warm, specific 3-4 sentence first reply to the lead, signed BrightPath team, no prices\"}\nLead: ${JSON.stringify($('Clean & Spam Check').item.json)}` }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json' } }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "c0c5f00b-06fe-4be2-b714-06d6b11f0df8",
+      "name": "Gemini: Score Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE",
+          "name": "Gemini API key (x-goog-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst lead = $('Clean & Spam Check').first().json;\nlet ai = null;\ntry { ai = JSON.parse($json.candidates[0].content.parts[0].text.replace(/```json|```/g, '').trim()); } catch (e) {}\nconst ok = ai && typeof ai.score === 'number';\nconst score = ok ? Math.max(0, Math.min(100, Math.round(ai.score))) : null;\nconst tier = !ok ? 'Needs review' : score >= cfg.hotScore ? 'Hot' : ai.tier === 'Cold' ? 'Cold' : 'Warm';\nconst first = (lead.name || 'there').split(' ')[0];\nconst reply = ok && ai.reply ? ai.reply\n  : `Hi ${first},\\n\\nThanks for getting in touch with BrightPath Digital. We've received your message and someone from our team will reply within one working day.\\n\\nBrightPath team`;\nreturn [{ json: { ...lead, score, tier, reason: ok ? ai.reason : 'AI scoring unavailable', service: ok ? ai.service : '',\n  nextStep: ok ? ai.nextStep : 'Review manually', reply, firstName: first } }];"
+      },
+      "id": "16e75256-dc41-4ee0-ac36-fdec9ad013db",
+      "name": "Parse or Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "Sales CRM"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name",
+          "cachedResultName": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Email"
+          ],
+          "schema": [],
+          "value": {
+            "Email": "={{ $json.email }}",
+            "Name": "={{ $json.name }}",
+            "Phone": "={{ $json.phone }}",
+            "Company": "={{ $json.company }}",
+            "Budget": "={{ $json.budget }}",
+            "Timeline": "={{ $json.timeline }}",
+            "Message": "={{ $json.message }}",
+            "Source": "={{ $json.source }}",
+            "Score": "={{ $json.score }}",
+            "Tier": "={{ $json.tier }}",
+            "AI Reason": "={{ $json.reason }}",
+            "Service": "={{ $json.service }}",
+            "Next Step": "={{ $json.nextStep }}",
+            "Last Contact": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "7a331c45-1723-45e2-9197-22f19c85cc3f",
+      "name": "Save to CRM (Airtable)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        -80
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Parse or Fallback').item.json.email }}",
+        "subject": "=Thanks for contacting BrightPath, {{ $('Parse or Fallback').item.json.firstName }}",
+        "emailType": "text",
+        "message": "={{ $('Parse or Fallback').item.json.reply }}{{ $('Parse or Fallback').item.json.tier === 'Hot' ? '\\n\\nIf it helps, you can pick a time for a quick call here: ' + $('Config').first().json.bookingLink : '' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a8da6886-cde7-4f5a-8531-f5666d7c8eda",
+      "name": "Reply to Lead",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        -80
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f379991a-b745-459e-a9e6-515c999731a4",
+              "leftValue": "={{ ['Hot', 'Needs review'].includes($('Parse or Fallback').item.json.tier) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "603327c3-2c84-440e-a27f-bd7d576d6e51",
+      "name": "Hot Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=:fire: *{{ $('Parse or Fallback').item.json.tier }} lead* ({{ $('Parse or Fallback').item.json.score ?? 'n/a' }}/100): {{ $('Parse or Fallback').item.json.name }}, {{ $('Parse or Fallback').item.json.company || 'no company' }}\nWants: {{ $('Parse or Fallback').item.json.service || $('Parse or Fallback').item.json.message.slice(0, 120) }}\nBudget: {{ $('Parse or Fallback').item.json.budget || 'not given' }} · Timeline: {{ $('Parse or Fallback').item.json.timeline || 'not given' }}\nWhy: {{ $('Parse or Fallback').item.json.reason }}\nNext step: {{ $('Parse or Fallback').item.json.nextStep }}\nContact: {{ $('Parse or Fallback').item.json.email }} {{ $('Parse or Fallback').item.json.phone }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "c5ffa2ee-24dd-4b28-b0e9-4fc2792e8b89",
+      "name": "Alert Sales (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -160
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE",
+          "name": "Slack bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Website Form": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Clean & Spam Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean & Spam Check": {
+      "main": [
+        [
+          {
+            "node": "Reply to Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to Website": {
+      "main": [
+        [
+          {
+            "node": "Real Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Score Lead": {
+      "main": [
+        [
+          {
+            "node": "Parse or Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse or Fallback": {
+      "main": [
+        [
+          {
+            "node": "Save to CRM (Airtable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to CRM (Airtable)": {
+      "main": [
+        [
+          {
+            "node": "Reply to Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply to Lead": {
+      "main": [
+        [
+          {
+            "node": "Hot Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Real Lead?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Score Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hot Lead?": {
+      "main": [
+        [
+          {
+            "node": "Alert Sales (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
