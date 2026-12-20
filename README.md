@@ -1,6 +1,6 @@
 # AI Lead Capture & Qualification
 
-![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) ![Airtable](https://img.shields.io/badge/Airtable-18BFFF?style=flat-square&logo=airtable&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) ![Slack](https://img.shields.io/badge/Slack-4A154B?style=flat-square&logo=slack&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
+![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) ![Airtable](https://img.shields.io/badge/Airtable-18BFFF?style=flat-square&logo=airtable&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) ![Slack](https://img.shields.io/badge/Slack-4A154B?style=flat-square&logo=slack&logoColor=white) [![tests](https://github.com/aisha-imam/n8n-lead-qualification/actions/workflows/tests.yml/badge.svg)](https://github.com/aisha-imam/n8n-lead-qualification/actions/workflows/tests.yml) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
 
 **Every website enquiry is spam-checked, scored by Gemini against the ideal customer, saved to an Airtable CRM and answered within a minute. Hot leads reach sales on Slack with a next step.**
 
@@ -53,6 +53,24 @@ n8n · Google Gemini API · Airtable · Gmail · Slack
 4. Edit **Config** and add credentials.
 
 No API keys or credentials are stored in this repo. All names and figures in samples are fictional.
+
+## Testing & monitoring
+
+Every workflow's logic is covered by automated tests that run on each push ([GitHub Actions](../../actions)). They run the real Code-node JavaScript from the workflow file against realistic and broken inputs, with no n8n instance or API keys needed.
+
+```bash
+npm test
+```
+
+What the tests check:
+
+- A genuine enquiry is cleaned and not flagged as spam.
+- Bots are caught before any AI cost.
+- A high AI score makes a Hot lead.
+- If the AI fails, the lead is kept for a human instead of lost.
+- Every workflow file is structurally sound: all connections point to real steps, no step is left unconnected, every Code node compiles and no real credentials are committed.
+
+**When something fails in production:** `workflow/error-alerts.json` is a shared error workflow. Set it as the *Error Workflow* in each workflow's settings and the owner gets an email within seconds naming the workflow, the failed step and the error, with a link to retry the run. Nothing fails silently.
 
 ## Repository structure
 
